@@ -8,6 +8,7 @@ import { analyzeResume, ROLE_OPTIONS, type ATSResult, type ResumeRole } from '@/
 import { downloadATSReportPDF } from '@/lib/pdfUtils';
 import { Briefcase } from 'lucide-react';
 
+const LOCAL_WORKER = '/pdf.worker.min.js';
 const PDFJS_CDN_WORKER =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
@@ -37,6 +38,7 @@ export function ATSChecker() {
         return;
       }
       setCharCount(text.length);
+      console.log('[ATS] Extracted text from PDF:\n', text);
       setResult(analyzeResume(text, selectedRole));
     } catch {
       setError('Please try another PDF');
@@ -48,7 +50,16 @@ export function ATSChecker() {
   async function extractPdfText(file: File): Promise<string> {
     const arrayBuffer = await file.arrayBuffer();
 
-    // Attempt 1: pdf.js with CDN worker
+    // Attempt 1: same-origin worker copied into public/ (always available, no network)
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = LOCAL_WORKER;
+      return await extractWithPdfjs(pdfjs, arrayBuffer.slice(0));
+    } catch {
+      // fall through
+    }
+
+    // Attempt 2: CDN worker
     try {
       const pdfjs = await import('pdfjs-dist');
       pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_CDN_WORKER;
@@ -57,7 +68,7 @@ export function ATSChecker() {
       // fall through
     }
 
-    // Attempt 2: raw text scan (no worker, no network needed)
+    // Attempt 3: raw text scan (no worker, no network needed)
     const fallbackText = extractRawText(new Uint8Array(arrayBuffer));
     if (fallbackText) return fallbackText;
 
@@ -180,10 +191,6 @@ export function ATSChecker() {
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
               <Upload className="h-4 w-4 text-navy-600" />
               Step 2: Upload Resume PDF
-            </p>
-            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
-              <Upload className="h-4 w-4 text-navy-600" />
-              Upload Resume PDF
             </p>
             <div
               onClick={() => fileInputRef.current?.click()}

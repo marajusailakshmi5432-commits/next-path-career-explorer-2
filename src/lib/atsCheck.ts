@@ -75,9 +75,19 @@ const ACTION_VERBS = [
   'reduced', 'spearheaded', 'automated',
 ];
 
+// Case-insensitive whole-word match: "GitHub" matches \bGitHub\b but
+// "C" does not match inside "Communication".
+function matchesTerm(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+}
+
+function hasAnyMatch(text: string, terms: string[]): boolean {
+  return terms.some((t) => matchesTerm(text, t));
+}
+
 function findMatches(text: string, patterns: string[]): string[] {
-  const lower = text.toLowerCase();
-  return patterns.filter((p) => lower.includes(p.toLowerCase()));
+  return patterns.filter((p) => matchesTerm(text, p));
 }
 
 function generateTips(
@@ -139,8 +149,7 @@ export function analyzeResume(text: string, role: ResumeRole): ATSResult {
   const matchedSkills: string[] = [];
   const missingSkills: string[] = [];
   for (const { keyword, aliases } of skillDefs) {
-    const allForms = [keyword, ...aliases];
-    if (findMatches(trimmed, allForms).length > 0) {
+    if (hasAnyMatch(trimmed, [keyword, ...aliases])) {
       matchedSkills.push(keyword);
     } else {
       missingSkills.push(keyword);
