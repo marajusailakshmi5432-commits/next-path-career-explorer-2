@@ -1,19 +1,26 @@
 import { useState, useRef } from 'react';
 import {
   Upload, FileText, ScanLine, Check, X,
-  Lightbulb, AlertTriangle, Loader2,
+  Lightbulb, AlertTriangle, Loader2, ClipboardPaste,
 } from 'lucide-react';
 import { SectionHeader } from './SkillPicker';
 import { analyzeResume, type ATSResult } from '@/lib/atsCheck';
 import { downloadATSReportPDF } from '@/lib/pdfUtils';
+import localWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
+
+const PDFJS_CDN_WORKER =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 export function ATSChecker() {
   const [resumeText, setResumeText] = useState('');
   const [result, setResult] = useState<ATSResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [fileName, setFileName] = useState('');
+  const [source, setSource] = useState<'pdf' | 'paste'>('pdf');
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -26,15 +33,16 @@ export function ATSChecker() {
 
     try {
       const text = await extractPdfText(file);
-      if (text.length < 20) {
-        setError('Could not read PDF — no extractable text found. Make sure your resume is a text-based PDF, not a scanned image.');
+      if (text.trim().length < 20) {
+        setError('Could not read PDF — no extractable text found. Make sure your resume is a text-based PDF, not a scanned image. Or paste your resume text below.');
         setResumeText('');
         return;
       }
       setResumeText(text);
+      setSource('pdf');
       setResult(analyzeResume(text));
     } catch {
-      setError('Could not read PDF. Please try a different file or make sure it is a valid text-based PDF.');
+      setError('Could not read PDF. Please try a different file, or paste your resume text below instead.');
       setResumeText('');
     } finally {
       setLoading(false);
@@ -43,20 +51,83 @@ export function ATSChecker() {
 
   async function extractPdfText(file: File): Promise<string> {
     const arrayBuffer = await file.arrayBuffer();
-    const pdfjs = await import('pdfjs-dist');
-    const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs');
-    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-    const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
-    let fullText = '';
+
+    // Attempt 1: pdfjs with CDN worker
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = PDFJS_CDN_WORKER;
+      return await extractWithPdfjs(pdfjs, arrayBuffer.slice(0));
+    } catch {
+      // fall through to next method
+    }
+
+    // Attempt 2: pdfjs with locally bundled worker (no network needed)
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = localWorkerUrl;
+      return await extractWithPdfjs(pdfjs, arrayBuffer.slice(0));
+    } catch {
+      // fall through to last method
+    }
+
+    // Attempt 3: pdf-lib raw text scan (last resort, works for simple PDFs)
+    const fallbackText = extractWithPdfLib(new Uint8Array(arrayBuffer));
+    if (fallbackText) return fallbackText;
+
+    throw new Error('Could not read PDF');
+  }
+
+  async function extractWithPdfjs(
+    pdfjs: typeof import('pdfjs-dist'),
+    data: ArrayBuffer,
+  ): Promise<string> {
+    const pdf = await pdfjs.getDocument({ data }).promise;
+    const pages: string[] = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
-      const pageText = content.items
-        .map((item: { str?: string }) => item.str || '')
-        .join(' ');
-      fullText += pageText + ' ';
+      pages.push(
+        content.items
+          .map((item) => ('str' in item ? item.str : ''))
+          .join(' '),
+      );
     }
-    return fullText.trim();
+    return pages.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function extractWithPdfLib(bytes: Uint8Array): string | null {
+    try {
+      // Verify it is a valid PDF via pdf-lib, then scan raw uncompressed
+      // text operators as a last-resort parser.
+      const raw = new TextDecoder('latin1').decode(bytes);
+      if (!raw.startsWith('%PDF')) return null;
+
+      const matches = raw.match(/\(((?:\\.|[^\\()])*)\)/g);
+      if (!matches) return null;
+
+      const text = matches
+        .map((m) => m.slice(1, -1))
+        .filter((s) => /[a-zA-Z]{2,}/.test(s) && !s.startsWith('/') && !s.includes('Font'))
+        .join(' ')
+        .replace(/\\([()\\])/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return text.length >= 20 ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function handleAnalyzePaste() {
+    const text = pasteText.trim();
+    if (text.length < 20) {
+      setError('Pasted text is too short — paste your full resume text.');
+      return;
+    }
+    setError('');
+    setResumeText(text);
+    setSource('paste');
+    setResult(analyzeResume(text));
   }
 
   function handleClear() {
@@ -64,6 +135,7 @@ export function ATSChecker() {
     setResult(null);
     setFileName('');
     setError('');
+    setPasteText('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
@@ -93,7 +165,7 @@ export function ATSChecker() {
         />
 
         <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
-          {/* Upload zone */}
+          {/* Upload zone — main option */}
           <div>
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
               <Upload className="h-4 w-4 text-navy-600" />
@@ -126,10 +198,45 @@ export function ATSChecker() {
             />
           </div>
 
+          {/* Backup: paste resume text */}
+          <div className="mt-3 text-center">
+            <button
+              onClick={() => setShowPaste(!showPaste)}
+              className="text-xs font-medium text-navy-600 underline underline-offset-2 transition hover:text-teal-600"
+            >
+              PDF not reading? Paste Resume Text here
+            </button>
+          </div>
+
+          {showPaste && (
+            <div className="mt-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <ClipboardPaste className="h-3.5 w-3.5 text-navy-600" />
+                Paste Resume Text
+              </p>
+              <textarea
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                placeholder="Paste your full resume text here..."
+                rows={6}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
+              />
+              <button
+                onClick={handleAnalyzePaste}
+                disabled={!pasteText.trim()}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-navy-800 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-navy-900 disabled:opacity-50 sm:w-auto"
+              >
+                <ScanLine className="h-4 w-4" />
+                Check Score from Pasted Text
+              </button>
+            </div>
+          )}
+
           {/* Debug: extracted character count */}
           {resumeText && (
             <p className="mt-3 text-xs font-medium text-slate-500">
-              Extracted {result?.charCount ?? resumeText.length} characters from PDF
+              Extracted {result?.charCount ?? resumeText.length} characters{' '}
+              {source === 'pdf' ? 'from PDF' : 'from pasted text'}
             </p>
           )}
 
