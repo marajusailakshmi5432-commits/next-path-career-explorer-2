@@ -1,9 +1,10 @@
-// ATS resume scoring logic — 100-point breakdown:
-//   - 12 skill keywords x 5 points = 60
+// ATS resume scoring logic — role-based, 100-point breakdown:
+//   - Role-specific skill keywords scaled to 60 points
 //   - Experience section keywords = 10
 //   - Education section keywords = 10
 //   - Action verbs = 10
 //   - Length > 200 words = 10
+// Matching is case-insensitive with aliases (e.g. "GitHub" counts as "Git").
 
 export interface ATSResult {
   score: number;
@@ -11,12 +12,51 @@ export interface ATSResult {
   missingKeywords: string[];
   tips: string[];
   charCount: number;
+  roleName: string;
 }
 
-const SKILL_KEYWORDS = [
-  'Python', 'Java', 'JavaScript', 'React', 'SQL', 'AWS',
-  'Docker', 'Git', 'Node.js', 'TypeScript', 'Machine Learning', 'Communication',
-];
+export const ROLE_OPTIONS = [
+  'Fresher',
+  'Frontend Developer',
+  'Python Developer',
+] as const;
+
+export type ResumeRole = (typeof ROLE_OPTIONS)[number];
+
+// Each keyword can have aliases — a resume containing any alias counts
+// as the keyword itself (e.g. "GitHub" or "GitLab" count as "Git").
+const ROLE_KEYWORDS: Record<ResumeRole, { keyword: string; aliases: string[] }[]> = {
+  Fresher: [
+    { keyword: 'HTML', aliases: ['html5'] },
+    { keyword: 'CSS', aliases: ['css3'] },
+    { keyword: 'JavaScript', aliases: ['js', 'java script', 'ecmascript'] },
+    { keyword: 'Python', aliases: ['python3'] },
+    { keyword: 'Java', aliases: ['core java', 'java8'] },
+    { keyword: 'SQL', aliases: ['mysql', 'postgresql', 'sqlite'] },
+    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
+    { keyword: 'C', aliases: ['c language', 'c programming'] },
+  ],
+  'Frontend Developer': [
+    { keyword: 'HTML', aliases: ['html5'] },
+    { keyword: 'CSS', aliases: ['css3', 'tailwind', 'bootstrap'] },
+    { keyword: 'JavaScript', aliases: ['js', 'ecmascript', 'es6'] },
+    { keyword: 'React', aliases: ['react.js', 'reactjs'] },
+    { keyword: 'TypeScript', aliases: ['ts'] },
+    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
+    { keyword: 'Responsive Design', aliases: ['responsive', 'mobile-first', 'media queries'] },
+    { keyword: 'REST API', aliases: ['rest', 'rest apis', 'api integration'] },
+  ],
+  'Python Developer': [
+    { keyword: 'Python', aliases: ['python3'] },
+    { keyword: 'Django', aliases: ['django rest framework', 'drf'] },
+    { keyword: 'Flask', aliases: ['flask-restful'] },
+    { keyword: 'SQL', aliases: ['mysql', 'postgresql', 'sqlite'] },
+    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
+    { keyword: 'Pandas', aliases: ['pandas dataframe'] },
+    { keyword: 'Machine Learning', aliases: ['ml', 'scikit-learn', 'sklearn'] },
+    { keyword: 'REST API', aliases: ['rest', 'rest apis', 'api integration'] },
+  ],
+};
 
 const EXPERIENCE_PATTERNS = [
   'experience', 'work history', 'employment', 'professional experience',
@@ -35,9 +75,9 @@ const ACTION_VERBS = [
   'reduced', 'spearheaded', 'automated',
 ];
 
-function findMatches(text: string, keywords: string[]): string[] {
+function findMatches(text: string, patterns: string[]): string[] {
   const lower = text.toLowerCase();
-  return keywords.filter((kw) => lower.includes(kw.toLowerCase()));
+  return patterns.filter((p) => lower.includes(p.toLowerCase()));
 }
 
 function generateTips(
@@ -52,7 +92,7 @@ function generateTips(
   const topMissing = missingSkills.slice(0, 5);
   if (topMissing.length > 0) {
     tips.push(
-      `Add relevant technical keywords to your resume. Consider including: ${topMissing.join(', ')}. ATS systems scan for these terms to rank your resume.`,
+      `Add relevant technical keywords for your target role. Consider including: ${topMissing.join(', ')}. ATS systems scan for these terms to rank your resume.`,
     );
   }
 
@@ -89,17 +129,24 @@ function generateTips(
   return tips.slice(0, 3);
 }
 
-export function analyzeResume(text: string): ATSResult {
+export function analyzeResume(text: string, role: ResumeRole): ATSResult {
   const trimmed = text.trim();
   const charCount = trimmed.length;
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
 
-  // 1) Skills: 12 keywords x 5 points = 60
-  const matchedSkills = findMatches(trimmed, SKILL_KEYWORDS);
-  const missingSkills = SKILL_KEYWORDS.filter(
-    (kw) => !matchedSkills.some((m) => m.toLowerCase() === kw.toLowerCase()),
-  );
-  const skillPoints = matchedSkills.length * 5;
+  // 1) Role-specific skills: scaled to 60 points
+  const skillDefs = ROLE_KEYWORDS[role];
+  const matchedSkills: string[] = [];
+  const missingSkills: string[] = [];
+  for (const { keyword, aliases } of skillDefs) {
+    const allForms = [keyword, ...aliases];
+    if (findMatches(trimmed, allForms).length > 0) {
+      matchedSkills.push(keyword);
+    } else {
+      missingSkills.push(keyword);
+    }
+  }
+  const skillPoints = Math.round((matchedSkills.length / skillDefs.length) * 60);
 
   // 2) Experience keywords: 10 points
   const matchedExperience = findMatches(trimmed, EXPERIENCE_PATTERNS);
@@ -129,8 +176,9 @@ export function analyzeResume(text: string): ATSResult {
   return {
     score,
     matchedKeywords: matchedSkills,
-    missingKeywords: missingSkills.slice(0, 10),
+    missingKeywords: missingSkills,
     tips,
     charCount,
+    roleName: role,
   };
 }

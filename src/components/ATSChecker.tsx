@@ -4,13 +4,15 @@ import {
   Lightbulb, AlertTriangle, Loader2,
 } from 'lucide-react';
 import { SectionHeader } from './SkillPicker';
-import { analyzeResume, type ATSResult } from '@/lib/atsCheck';
+import { analyzeResume, ROLE_OPTIONS, type ATSResult, type ResumeRole } from '@/lib/atsCheck';
 import { downloadATSReportPDF } from '@/lib/pdfUtils';
+import { Briefcase } from 'lucide-react';
 
 const PDFJS_CDN_WORKER =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 export function ATSChecker() {
+  const [selectedRole, setSelectedRole] = useState<ResumeRole>('Fresher');
   const [result, setResult] = useState<ATSResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -35,7 +37,7 @@ export function ATSChecker() {
         return;
       }
       setCharCount(text.length);
-      setResult(analyzeResume(text));
+      setResult(analyzeResume(text, selectedRole));
     } catch {
       setError('Please try another PDF');
     } finally {
@@ -112,6 +114,10 @@ export function ATSChecker() {
     }
   }
 
+  function handleRoleChange(role: ResumeRole) {
+    setSelectedRole(role);
+  }
+
   function handleClear() {
     setResult(null);
     setFileName('');
@@ -129,7 +135,7 @@ export function ATSChecker() {
         matchedSkills: result.matchedKeywords,
         missingKeywords: result.missingKeywords,
         tips: result.tips,
-        targetRole: 'General',
+        targetRole: result.roleName,
       });
     } finally {
       setDownloading(false);
@@ -146,8 +152,35 @@ export function ATSChecker() {
         />
 
         <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-6">
-          {/* Upload zone — the only option */}
+          {/* Job role selection — step 1 */}
+          <div className="mb-5">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
+              <Briefcase className="h-4 w-4 text-navy-600" />
+              Step 1: Select Your Job Role
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {ROLE_OPTIONS.map((role) => (
+                <button
+                  key={role}
+                  onClick={() => handleRoleChange(role)}
+                  className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                    selectedRole === role
+                      ? 'bg-navy-800 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {role}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Upload zone — step 2, the only option */}
           <div>
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
+              <Upload className="h-4 w-4 text-navy-600" />
+              Step 2: Upload Resume PDF
+            </p>
             <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-navy-900">
               <Upload className="h-4 w-4 text-navy-600" />
               Upload Resume PDF
