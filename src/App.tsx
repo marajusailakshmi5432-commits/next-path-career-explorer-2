@@ -5,6 +5,7 @@ import { SkillPicker } from '@/components/SkillPicker';
 import { RoleExplorer } from '@/components/RoleExplorer';
 import { CompanyPrep } from '@/components/CompanyPrep';
 import { ATSChecker } from '@/components/ATSChecker';
+import { DegreeCompass } from '@/components/DegreeCompass';
 
 const GENERAL_SKILLS = [
   'Communication', 'MS Excel', 'Problem Solving', 'Customer Support',
@@ -16,7 +17,7 @@ export default function App() {
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [customSkills, setCustomSkills] = useState<string[]>([]);
   const [savedRoles, setSavedRoles] = useState<string[]>([]);
-  const [degreePicked, setDegreePicked] = useState(false);
+  const [degree, setDegree] = useState('');
 
   function toggleSkill(skill: string) {
     setSelectedSkills((prev) =>
@@ -36,8 +37,7 @@ export default function App() {
   }
 
   function handleSelectDegree(name: string) {
-    setDegreePicked(true);
-    void name;
+    setDegree(name);
   }
 
   function handleSaveRole(name: string) {
@@ -49,11 +49,13 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
       <Hero
-        selectedDegree=""
+        selectedDegree={degree}
         onSelectDegree={handleSelectDegree}
       />
 
       <main className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6 sm:py-12 lg:py-14">
+        <DegreeCompass selectedDegree={degree} />
+
         <SkillPicker
           availableSkills={GENERAL_SKILLS}
           selectedSkills={selectedSkills}

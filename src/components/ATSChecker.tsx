@@ -4,7 +4,7 @@ import {
   Lightbulb, AlertTriangle, Loader2,
 } from 'lucide-react';
 import { SectionHeader } from './SkillPicker';
-import { analyzeResume, ROLE_OPTIONS, type ATSResult, type ResumeRole } from '@/lib/atsCheck';
+import { analyzeResume, type ATSResult, type ScoreBreakdown } from '@/lib/atsCheck';
 import { downloadATSReportPDF } from '@/lib/pdfUtils';
 import { Briefcase } from 'lucide-react';
 
@@ -147,6 +147,13 @@ export function ATSChecker() {
         missingKeywords: result.missingKeywords,
         tips: result.tips,
         targetRole: result.roleName,
+        breakdown: [
+          { label: 'Skills Match', ...result.breakdown.skills },
+          { label: 'Projects Quality', ...result.breakdown.projects },
+          { label: 'Education', ...result.breakdown.education },
+          { label: 'Experience / Certifications', ...result.breakdown.experience },
+          { label: 'Resume Format', ...result.breakdown.format },
+        ],
       });
     } finally {
       setDownloading(false);
@@ -275,7 +282,7 @@ function ATSResultCard({
   onDownload: () => void;
   downloading: boolean;
 }) {
-  const { score, matchedKeywords, missingKeywords, tips } = result;
+  const { score, breakdown, matchedKeywords, missingKeywords, tips } = result;
   const scoreColor = score >= 70 ? '#0d9488' : score >= 40 ? '#d97706' : '#dc2626';
   const scoreLabel = score >= 70 ? 'Good' : score >= 40 ? 'Needs Work' : 'Poor';
 
@@ -307,22 +314,25 @@ function ATSResultCard({
           <div className="flex flex-col items-center sm:flex-row sm:gap-8">
             <ScoreCircle score={score} color={scoreColor} />
             <div className="mt-4 grid w-full grid-cols-2 gap-3 sm:mt-0">
-              <StatBox
-                icon={Check}
-                label="Keywords Found"
-                value={matchedKeywords.length}
-                color="text-teal-600"
-                bg="bg-teal-50"
-              />
-              <StatBox
-                icon={X}
-                label="Keywords Missing"
-                value={missingKeywords.length}
-                color="text-amber-600"
-                bg="bg-amber-50"
-              />
-            </div>
+            <StatBox
+              icon={Check}
+              label="Skills Found"
+              value={matchedKeywords.length}
+              color="text-teal-600"
+              bg="bg-teal-50"
+            />
+            <StatBox
+              icon={X}
+              label="Skills Missing"
+              value={missingKeywords.length}
+              color="text-amber-600"
+              bg="bg-amber-50"
+            />
           </div>
+          </div>
+
+          {/* Score breakdown — why the score is what it is */}
+          <BreakdownList breakdown={breakdown} />
 
           {/* Matched keywords */}
           {matchedKeywords.length > 0 && (
@@ -389,6 +399,45 @@ function ATSResultCard({
         </div>
       </div>
     </section>
+  );
+}
+
+function BreakdownList({ breakdown }: { breakdown: ScoreBreakdown }) {
+  const rows: { label: string; data: ScoreBreakdown['skills'] }[] = [
+    { label: 'Skills Match', data: breakdown.skills },
+    { label: 'Projects Quality', data: breakdown.projects },
+    { label: 'Education', data: breakdown.education },
+    { label: 'Experience / Certifications', data: breakdown.experience },
+    { label: 'Resume Format', data: breakdown.format },
+  ];
+
+  return (
+    <div>
+      <h4 className="mb-3 text-sm font-bold text-navy-900">Score Breakdown</h4>
+      <div className="space-y-2">
+        {rows.map(({ label, data }) => {
+          const pct = Math.round((data.earned / data.max) * 100);
+          const barColor = pct >= 70 ? 'bg-teal-500' : pct >= 40 ? 'bg-amber-500' : 'bg-red-500';
+          return (
+            <div key={label} className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-navy-900">{label}</p>
+                <p className="text-sm font-bold text-navy-900">
+                  {data.earned}/{data.max}
+                </p>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className={`h-full rounded-full ${barColor} transition-all duration-500`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-slate-500">{data.note}</p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

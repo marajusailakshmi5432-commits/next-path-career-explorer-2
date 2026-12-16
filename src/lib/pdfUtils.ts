@@ -145,6 +145,12 @@ export async function downloadATSReportPDF(data: {
   missingKeywords: string[];
   tips: string[];
   targetRole: string;
+  breakdown?: {
+    label: string;
+    earned: number;
+    max: number;
+    note: string;
+  }[];
 }): Promise<void> {
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -211,6 +217,13 @@ export async function downloadATSReportPDF(data: {
   drawHeading('ATS Score');
   drawText(`Score: ${data.score} / 100`, 16, boldFont, data.score >= 70 ? TEAL : data.score >= 40 ? rgb(0.8, 0.6, 0) : rgb(0.7, 0.2, 0.2));
   drawText(`Target Role: ${data.targetRole}`, 11, font, DARK_GRAY);
+
+  if (data.breakdown && data.breakdown.length > 0) {
+    drawHeading('Score Breakdown');
+    data.breakdown.forEach((b) => {
+      drawText(`${b.label}: ${b.earned}/${b.max} - ${b.note}`, 11, boldFont, DARK_GRAY);
+    });
+  }
 
   drawHeading('Matched Skills');
   drawText(data.matchedSkills.length > 0 ? data.matchedSkills.join(', ') : 'None found', 11, font, DARK_GRAY);
