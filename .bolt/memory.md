@@ -2,46 +2,41 @@
 
 ## Product intent & audience
 
-- **NexPath** is a career readiness / role exploration web app with two main features:
-  1. Role search: select skills/degree, search any role, see match readiness and learning roadmap.
-  2. Company Interview Prep: search any company/hospital, see profile and interview prep material.
-- **Resume upload & ATS scoring**: user uploads a PDF resume; app extracts full text and scores against role skills. PDF is the **only** input method — paste-text fallbacks fully removed. UX is minimal: Upload PDF → Get Score.
-- Audience: job seekers and career changers exploring roles and preparing for interviews.
+- **NexPath / Placement Skill Compass**: career readiness app with (1) Role search (skills/degree → match readiness + roadmap), (2) Company Interview Prep, (3) Resume upload & ATS-style scoring, (4) Qualification Compass (instant skills/jobs/interview prep per degree).
+- Audience: job seekers and career changers, incl. students with varied degrees (B.Sc, B.Tech, B.Com, BBA, BCA, BA, MBA, MCA).
 
 ## Brand personality & voice
 
-- Professional, encouraging, practical; career-guidance tone oriented toward actionable next steps (roadmaps, interview prep, hiring steps).
+- Professional, encouraging, practical; honest/transparent tone — scoring deliberately shows *why* a score is low (visible breakdown), not inflated.
 
 ## Visual design & UX direction
 
-- Navy blue and white palette with teal accents (Tailwind config).
-- Flow: Hero (degree + skill selection) → Role search → Company Interview Prep → Resume upload/scoring.
-- Role search: category tabs (All, Tech, Medical, Non-Tech, Commerce, Arts, Government); animated readiness circle (green/amber/red by match %); 4-Week Roadmap (12 skills); top 5 interview questions; save roles capability.
-- Company prep: search any company/hospital, never "Not Found"; auto-generated profile (About, salary, founding year, HQ, website; top 8 skills with matched highlighted teal; 5 hiring steps as numbered badges; 15 expandable interview questions with sample answers; Download Interview PDF). Popular-company tabs: IT, Hospitals, Banks, Business, Government; "Add Your Own Company".
-- Resume flow: single-step (Upload PDF → Get Score), single upload label, on-screen character count. Missing keywords shown in a "Missing Keywords" list with tips — never an error state. Only true parse failure shows "Please try another PDF".
-- Lucide React icons throughout (including logos).
+- Navy/white palette, teal accents. Flow: Hero (degree + skills) → Role search → Company Prep → Resume upload/scoring; Qualification Compass section appears instantly below degree search.
+- Resume flow: Upload PDF → Get Score, single step; score shown with per-category progress bars (Skills/Projects/Education/Experience/Format) and included in downloaded PDF report.
+- Qualification Compass: (A) degree-specific required skills, (B) 6–8 job cards (role, salary, skills, match %), (C) 10 degree-specific interview questions. "Last Searched" chips (last 5) restore full view on click.
+- Missing keywords list with tips — never an error state; only true parse failure shows "Please try another PDF". Lucide icons throughout.
 
 ## Decisions, constraints & rationale
 
-- Unlimited search in both features: roles and companies auto-created on demand; auto-generated roles include 12 skills (6 technical, 3 tools, 3 soft skills).
-- **PDF extraction**: pdfjs-dist pinned to v3.11.174. Worker resolution order: (1) worker file bundled in the app's own `public` folder (primary); (2) CDN worker (cdnjs 3.11.174) backup; (3) pdf-lib raw-text scan last resort. File read as ArrayBuffer with a fresh copy per attempt.
-- **Generic ATS matching engine** (rewritten to work for all resumes, nothing user-specific):
-  - Normalization: lowercase all text, strip punctuation, collapse extra spaces before matching; "+" preserved so "C++" survives.
-  - Synonym map maps variations to canonical skills: html5/html 5→HTML, css3/css 3→CSS, js→JavaScript, github/gitlab/git→Git, python3/python programming→Python, sql/mysql/postgresql→SQL, reactjs/react.js→React, nodejs/node.js→Node, cpp→C++; plus extras (aws/ec2/s3→AWS, ml/tensorflow→ML, tailwind/bootstrap→CSS).
-  - Short/ambiguous words matched with `\b` word boundaries (`\bjava\b`, `\bc\b`) so JavaScript ≠ Java and "C" doesn't match inside "Communication".
-  - Long words / multi-word phrases use substring matching (e.g., "version control").
-- Missing keyword ≠ error: simply listed as Missing; app never crashes or shows "Could not read" for missing keywords.
-- **Console debugging**: full extracted resume text logged as `[ATS] Extracted text from PDF` plus character count shown on screen — the debugging surface if keywords still appear missing.
-- Root cause of past "missing keywords": CDN worker failure triggered raw-scan fallback producing garbled text (FlowCV PDFs compress text), so most keywords were never found.
-- Key files: `RoleExplorer`, `autoGenerate.ts`, `CompanyPrep.tsx`; `App.tsx` wires them together. Conventions (Tailwind, hooks, Lucide, `@/` alias) per `.bolt/prompt`.
-- Build (vite-react) passes cleanly; verified with 3 distinct test resumes (fresher: HTML5/CSS3/Python → 60; experienced: React.js/AWS/Docker/GitHub → 60; student: only C + Core Java → 35). Each scored only for skills actually present.
+- **Honest 100-point resume scoring** (replaced pure keyword matching):
+  - Skills Match 30: proportional (5 of 8 skills = ~19/30).
+  - Projects 30: descriptions counted, not titles; 0→0, 1→≤15, 2+→≤30; <20 words penalized; detailed (tech stack + build + result, ~40+ words) → full.
+  - Education 15: qualification relevance (B.Com for IT job scores low).
+  - Experience/Certs 15: internship/certificate → 15 else 0.
+  - Format 10: contact info (phone/email/LinkedIn) 5, length 3, no photo mention 2.
+- Keyword-only resume with no projects scored 51 (test verified); must stay <65, never 100. Keywords-only resume no longer passes.
+- **PDF extraction**: pdfjs-dist pinned v3.11.174; worker resolution: bundled `public` worker → CDN (cdnjs) → pdf-lib raw-scan fallback. ArrayBuffer with fresh copy per attempt. `[ATS] Extracted text from PDF` console log + on-screen char count = debugging surface.
+- ATS matching: lowercase/punctuation normalization, synonym map (html5→HTML, reactjs→React, cpp→C++, etc.), `\b` boundaries for short/ambiguous words ("C" ≠ "Communication"), substring for long phrases.
+- **Degree profiles**: mapping for B.Sc (incl. B.Sc CS variant), B.Tech, B.Com, BBA, BCA, BA, MBA, MCA — each with distinct skills/jobs/questions (B.Com → Tally/Excel/GST/Accounting, no Python; verified). Custom degrees map to closest family; unknown → general profile.
+- Unlimited role/company search with auto-generated content (roles: 12 skills; companies: profile, 8 skills, 5 hiring steps, 15 Q&As, PDF download).
+- Key files: `RoleExplorer`, `autoGenerate.ts`, `CompanyPrep.tsx`, qualification compass module; `App.tsx` wires together. Conventions (Tailwind, hooks, Lucide, `@/` alias) per `.bolt/prompt`.
+- Build passes; verified test cases: keywords-only resume 51/100; strong resume 88/100; B.Com vs B.Tech profile differentiation.
 
 ## Open questions & assumptions
 
-- Persistence for saved roles / pasted company questions unclear — likely client-side only unless a backend is added.
-- Role/company generation quality depends on heuristics in `autoGenerate.ts` / `CompanyPrep.tsx`; no external AI/API integration confirmed.
-- Degree field influence on readiness/roadmap not fully specified.
-- Interview PDF generation mechanism and quality not fully specified.
-- Resume scoring weights (beyond matched-skill counts) not fully specified.
-- pdf-lib raw-scan reliability on varied PDFs remains unverified; bundled worker should mitigate.
-- User should re-test with their own PDF (e.g., FlowCV); `[ATS]` console log is the debugging surface.
+- Persistence (saved roles, search history, scores) likely client-side only; no backend confirmed.
+- Degree→job/skill mappings are heuristic, not from external data/AI API.
+- Resume scoring sub-weights (e.g., spelling checks, page-length detection on extracted text) partially implemented; photo check inferred from text only.
+- pdf-lib raw-scan reliability on compressed PDFs (FlowCV) unverified; bundled worker mitigates.
+- User should re-test with their own PDF; `[ATS]` console log is the debugging surface.
+- Interview PDF generation mechanism not fully specified.
