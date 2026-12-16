@@ -1,10 +1,13 @@
-// ATS resume scoring logic — role-based, 100-point breakdown:
+// ATS resume scoring logic — generic, role-based, 100-point breakdown:
 //   - Role-specific skill keywords scaled to 60 points
 //   - Experience section keywords = 10
 //   - Education section keywords = 10
 //   - Action verbs = 10
 //   - Length > 200 words = 10
-// Matching is case-insensitive with aliases (e.g. "GitHub" counts as "Git").
+//
+// Matching is normalized (lowercase, punctuation collapsed) with a synonym
+// map so any common variation of a skill is counted, and word boundaries so
+// "JavaScript" is never counted as "Java" or "C" as a letter inside a word.
 
 export interface ATSResult {
   score: number;
@@ -23,39 +26,36 @@ export const ROLE_OPTIONS = [
 
 export type ResumeRole = (typeof ROLE_OPTIONS)[number];
 
-// Each keyword can have aliases — a resume containing any alias counts
-// as the keyword itself (e.g. "GitHub" or "GitLab" count as "Git").
-const ROLE_KEYWORDS: Record<ResumeRole, { keyword: string; aliases: string[] }[]> = {
-  Fresher: [
-    { keyword: 'HTML', aliases: ['html5'] },
-    { keyword: 'CSS', aliases: ['css3'] },
-    { keyword: 'JavaScript', aliases: ['js', 'java script', 'ecmascript'] },
-    { keyword: 'Python', aliases: ['python3'] },
-    { keyword: 'Java', aliases: ['core java', 'java8'] },
-    { keyword: 'SQL', aliases: ['mysql', 'postgresql', 'sqlite'] },
-    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
-    { keyword: 'C', aliases: ['c language', 'c programming'] },
-  ],
-  'Frontend Developer': [
-    { keyword: 'HTML', aliases: ['html5'] },
-    { keyword: 'CSS', aliases: ['css3', 'tailwind', 'bootstrap'] },
-    { keyword: 'JavaScript', aliases: ['js', 'ecmascript', 'es6'] },
-    { keyword: 'React', aliases: ['react.js', 'reactjs'] },
-    { keyword: 'TypeScript', aliases: ['ts'] },
-    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
-    { keyword: 'Responsive Design', aliases: ['responsive', 'mobile-first', 'media queries'] },
-    { keyword: 'REST API', aliases: ['rest', 'rest apis', 'api integration'] },
-  ],
-  'Python Developer': [
-    { keyword: 'Python', aliases: ['python3'] },
-    { keyword: 'Django', aliases: ['django rest framework', 'drf'] },
-    { keyword: 'Flask', aliases: ['flask-restful'] },
-    { keyword: 'SQL', aliases: ['mysql', 'postgresql', 'sqlite'] },
-    { keyword: 'Git', aliases: ['github', 'gitlab', 'bitbucket', 'version control'] },
-    { keyword: 'Pandas', aliases: ['pandas dataframe'] },
-    { keyword: 'Machine Learning', aliases: ['ml', 'scikit-learn', 'sklearn'] },
-    { keyword: 'REST API', aliases: ['rest', 'rest apis', 'api integration'] },
-  ],
+// Synonym map: canonical skill -> every variation that should count as it.
+// Variants are normalized the same way as resume text before matching.
+const SYNONYMS: Record<string, string[]> = {
+  'html': ['html', 'html5', 'html 5'],
+  'css': ['css', 'css3', 'css 3', 'tailwind', 'bootstrap'],
+  'javascript': ['javascript', 'js', 'java script', 'ecmascript', 'es6'],
+  'git': ['git', 'github', 'gitlab', 'bitbucket', 'version control'],
+  'python': ['python', 'python3', 'python 3', 'python programming'],
+  'sql': ['sql', 'mysql', 'postgresql', 'sqlite', 'mysql db'],
+  'react': ['react', 'reactjs', 'react js', 'react.js', 'react native'],
+  'node': ['node', 'nodejs', 'node js', 'node.js', 'nodejs express'],
+  'c++': ['c++', 'cpp', 'c plus plus'],
+  'java': ['java', 'core java', 'java8', 'java 8'],
+  'c': ['c', 'c language', 'c programming'],
+  'typescript': ['typescript', 'ts'],
+  'aws': ['aws', 'amazon web services', 'ec2', 's3', 'lambda'],
+  'docker': ['docker', 'containers', 'containerization'],
+  'machine learning': ['machine learning', 'ml', 'scikit-learn', 'sklearn', 'tensorflow'],
+  'django': ['django', 'django rest framework', 'drf'],
+  'flask': ['flask', 'flask-restful'],
+  'pandas': ['pandas', 'pandas dataframe', 'numpy'],
+  'rest api': ['rest api', 'rest', 'rest apis', 'api integration', 'api development'],
+  'responsive design': ['responsive design', 'responsive', 'mobile first', 'media queries'],
+  'communication': ['communication', 'communication skills', 'verbal communication', 'written communication'],
+};
+
+const ROLE_KEYWORDS: Record<ResumeRole, string[]> = {
+  Fresher: ['HTML', 'CSS', 'JavaScript', 'Python', 'Java', 'SQL', 'Git', 'C'],
+  'Frontend Developer': ['HTML', 'CSS', 'JavaScript', 'React', 'TypeScript', 'Git', 'Responsive Design', 'REST API'],
+  'Python Developer': ['Python', 'Django', 'Flask', 'SQL', 'Git', 'Pandas', 'Machine Learning', 'REST API'],
 };
 
 const EXPERIENCE_PATTERNS = [
@@ -75,19 +75,41 @@ const ACTION_VERBS = [
   'reduced', 'spearheaded', 'automated',
 ];
 
-// Case-insensitive whole-word match: "GitHub" matches \bGitHub\b but
-// "C" does not match inside "Communication".
-function matchesTerm(text: string, term: string): boolean {
-  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+// Normalize: lowercase, strip punctuation (keeping + so "C++" survives),
+// collapse whitespace. Both resume text and synonym variants go through this.
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9+#]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function hasAnyMatch(text: string, terms: string[]): boolean {
-  return terms.some((t) => matchesTerm(text, t));
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function findMatches(text: string, patterns: string[]): string[] {
-  return patterns.filter((p) => matchesTerm(text, p));
+// Short terms use word boundaries (\bjava\b won't match "JavaScript"),
+// long terms use substring matching (handles multi-word and suffixed forms).
+function matchesVariant(normText: string, variant: string): boolean {
+  if (variant.length <= 4) {
+    return new RegExp(`\\b${escapeRegex(variant)}\\b`).test(normText);
+  }
+  return normText.includes(variant);
+}
+
+function matchesSkill(normText: string, keyword: string): boolean {
+  const canonical = keyword.toLowerCase();
+  const variants = SYNONYMS[canonical] ?? [canonical];
+  return variants.some((v) => matchesVariant(normText, normalize(v)));
+}
+
+function hasAnyPattern(normText: string, patterns: string[]): boolean {
+  return patterns.some((p) => normText.includes(normalize(p)));
+}
+
+function findMatchedPatterns(normText: string, patterns: string[]): string[] {
+  return patterns.filter((p) => normText.includes(normalize(p)));
 }
 
 function generateTips(
@@ -143,42 +165,36 @@ export function analyzeResume(text: string, role: ResumeRole): ATSResult {
   const trimmed = text.trim();
   const charCount = trimmed.length;
   const wordCount = trimmed ? trimmed.split(/\s+/).length : 0;
+  const normText = normalize(trimmed);
 
   // 1) Role-specific skills: scaled to 60 points
-  const skillDefs = ROLE_KEYWORDS[role];
-  const matchedSkills: string[] = [];
-  const missingSkills: string[] = [];
-  for (const { keyword, aliases } of skillDefs) {
-    if (hasAnyMatch(trimmed, [keyword, ...aliases])) {
-      matchedSkills.push(keyword);
-    } else {
-      missingSkills.push(keyword);
-    }
-  }
-  const skillPoints = Math.round((matchedSkills.length / skillDefs.length) * 60);
+  const skillKeywords = ROLE_KEYWORDS[role];
+  const matchedSkills = skillKeywords.filter((kw) => matchesSkill(normText, kw));
+  const missingSkills = skillKeywords.filter((kw) => !matchedSkills.includes(kw));
+  const skillPoints = Math.round((matchedSkills.length / skillKeywords.length) * 60);
 
   // 2) Experience keywords: 10 points
-  const matchedExperience = findMatches(trimmed, EXPERIENCE_PATTERNS);
-  const experiencePoints = matchedExperience.length > 0 ? 10 : 0;
+  const experiencePoints = hasAnyPattern(normText, EXPERIENCE_PATTERNS) ? 10 : 0;
 
   // 3) Education keywords: 10 points
-  const matchedEducation = findMatches(trimmed, EDUCATION_PATTERNS);
-  const educationPoints = matchedEducation.length > 0 ? 10 : 0;
+  const educationPoints = hasAnyPattern(normText, EDUCATION_PATTERNS) ? 10 : 0;
 
   // 4) Action verbs: 10 points
-  const matchedVerbs = findMatches(trimmed, ACTION_VERBS);
-  const verbPoints = matchedVerbs.length > 0 ? 10 : 0;
+  const verbPoints = hasAnyPattern(normText, ACTION_VERBS) ? 10 : 0;
 
   // 5) Length > 200 words: 10 points
   const lengthPoints = wordCount > 200 ? 10 : 0;
 
-  const score = Math.min(100, skillPoints + experiencePoints + educationPoints + verbPoints + lengthPoints);
+  const score = Math.min(
+    100,
+    skillPoints + experiencePoints + educationPoints + verbPoints + lengthPoints,
+  );
 
   const tips = generateTips(
     missingSkills,
-    matchedExperience.length > 0,
-    matchedEducation.length > 0,
-    matchedVerbs.length > 0,
+    experiencePoints > 0,
+    educationPoints > 0,
+    verbPoints > 0,
     wordCount,
   );
 
