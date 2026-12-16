@@ -35,8 +35,9 @@ export default function App() {
     setSelectedSkills((prev) => prev.filter((s) => s !== skill));
   }
 
-  function handleSelectDegree(_name: string) {
+  function handleSelectDegree(name: string) {
     setDegreePicked(true);
+    void name;
   }
 
   function handleSaveRole(name: string) {
@@ -48,10 +49,8 @@ export default function App() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-50">
       <Hero
-        degrees={[]}
         selectedDegree=""
         onSelectDegree={handleSelectDegree}
-        onAddCustomDegree={handleSelectDegree}
       />
 
       <main className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6 sm:py-12 lg:py-14">

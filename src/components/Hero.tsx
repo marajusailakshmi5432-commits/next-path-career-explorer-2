@@ -1,23 +1,27 @@
 import { useState, useRef, useEffect } from 'react';
-import { Compass, Sparkles, Building2, GraduationCap, Search, Plus, FileQuestion } from 'lucide-react';
-import type { Degree } from '@/types';
+import {
+  Compass, Sparkles, Building2, GraduationCap, Search, Plus,
+  FileQuestion, Clock, CornerDownRight,
+} from 'lucide-react';
+import {
+  searchDegrees, getRecentDegrees, saveRecentDegree,
+  type DegreeSuggestion,
+} from '@/lib/degreeDb';
 
 interface HeroProps {
-  degrees: Degree[];
   selectedDegree: string;
   onSelectDegree: (name: string) => void;
-  onAddCustomDegree: (name: string) => void;
 }
 
-export function Hero({
-  degrees,
-  selectedDegree,
-  onSelectDegree,
-  onAddCustomDegree,
-}: HeroProps) {
+export function Hero({ selectedDegree, onSelectDegree }: HeroProps) {
   const [query, setQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setRecent(getRecentDegrees());
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -29,27 +33,18 @@ export function Hero({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const suggestions = query.trim()
-    ? degrees
-        .filter((d) => d.name.toLowerCase().includes(query.trim().toLowerCase()))
-        .slice(0, 8)
-    : degrees.slice(0, 8);
+  const suggestions = searchDegrees(query);
 
   function handleSelect(name: string) {
     onSelectDegree(name);
     setQuery(name);
     setShowSuggestions(false);
+    setRecent(saveRecentDegree(name));
   }
 
-  function handleAddCustom() {
+  function handleUseCustom() {
     const trimmed = query.trim();
     if (!trimmed) return;
-    const exists = degrees.some(
-      (d) => d.name.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (!exists) {
-      onAddCustomDegree(trimmed);
-    }
     handleSelect(trimmed);
   }
 
@@ -69,7 +64,7 @@ export function Hero({
         </div>
 
         <p className="max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg lg:text-xl">
-          Find jobs that match your skills, explore top IT & Non-IT companies,
+          Find jobs that match your skills, explore top IT &amp; Non-IT companies,
           and discover easy classes to learn — made for every degree and
           background.
         </p>
@@ -89,7 +84,7 @@ export function Hero({
 
           <div className="flex flex-col gap-2 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={query}
@@ -98,22 +93,64 @@ export function Hero({
                   setShowSuggestions(true);
                 }}
                 onFocus={() => setShowSuggestions(true)}
-                placeholder="e.g., B.Tech, B.Com, Nursing, ITI, 12th Pass..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (suggestions.length > 0) handleSelect(suggestions[0].name);
+                    else handleUseCustom();
+                  }
+                }}
+                placeholder="e.g., B.Tech, B.Com, B.Sc, MBA, Diploma..."
                 className="w-full rounded-xl bg-white/95 py-3.5 pl-11 pr-4 text-base text-navy-900 outline-none ring-1 ring-white/20 transition focus:bg-white focus:ring-2 focus:ring-teal-400"
               />
 
-              {showSuggestions && suggestions.length > 0 && (
-                <div className="absolute z-20 mt-2 max-h-64 w-full overflow-y-auto rounded-xl bg-white py-2 shadow-2xl ring-1 ring-slate-200">
-                  {suggestions.map((deg) => (
-                    <button
-                      key={deg.id}
-                      onClick={() => handleSelect(deg.name)}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-teal-50"
-                    >
-                      <span className="font-medium">{deg.name}</span>
-                      <span className="text-xs text-slate-400">{deg.category}</span>
-                    </button>
-                  ))}
+              {showSuggestions && (
+                <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-xl bg-white py-2 shadow-2xl ring-1 ring-slate-200">
+                  {/* Custom option — always available, never blocks input */}
+                  <button
+                    onClick={handleUseCustom}
+                    className="flex w-full items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-left text-sm font-semibold text-teal-700 transition hover:bg-teal-50"
+                  >
+                    <CornerDownRight className="h-4 w-4 shrink-0" />
+                    {query.trim()
+                      ? <>Use &lsquo;{query.trim()}&rsquo; as custom</>
+                      : 'Use what I type as custom degree'}
+                  </button>
+
+                  {/* Recent searches */}
+                  {recent.length > 0 && (
+                    <div className="border-b border-slate-100 py-1">
+                      <p className="flex items-center gap-1.5 px-4 pt-1.5 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                        <Clock className="h-3 w-3" />
+                        Recent Searches
+                      </p>
+                      {recent.map((name) => (
+                        <button
+                          key={name}
+                          onClick={() => handleSelect(name)}
+                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-slate-600 transition hover:bg-slate-50"
+                        >
+                          <Clock className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Suggestions: empty query shows full list; no-match shows hint */}
+                  {suggestions.length > 0 ? (
+                    suggestions.map((deg) => (
+                      <SuggestionRow
+                        key={deg.name}
+                        deg={deg}
+                        onSelect={handleSelect}
+                      />
+                    ))
+                  ) : (
+                    <p className="px-4 py-3 text-sm text-slate-500">
+                      No match in our list — use it as a custom degree above.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -129,14 +166,6 @@ export function Hero({
             </button>
           </div>
 
-          <button
-            onClick={handleAddCustom}
-            className="mt-3 flex items-center gap-1.5 text-sm font-medium text-teal-400 transition hover:text-teal-300"
-          >
-            <Plus className="h-4 w-4" />
-            Add Custom Degree
-          </button>
-
           {selectedDegree && (
             <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-teal-500/20 px-4 py-2 text-sm font-semibold text-teal-300 ring-1 ring-teal-400/30">
               <GraduationCap className="h-4 w-4" />
@@ -148,6 +177,24 @@ export function Hero({
 
       <div className="h-1.5 w-full bg-gradient-to-r from-teal-500 via-teal-400 to-teal-500" />
     </header>
+  );
+}
+
+function SuggestionRow({
+  deg,
+  onSelect,
+}: {
+  deg: DegreeSuggestion;
+  onSelect: (name: string) => void;
+}) {
+  return (
+    <button
+      onClick={() => onSelect(deg.name)}
+      className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-slate-700 transition hover:bg-teal-50"
+    >
+      <span className="font-medium">{deg.name}</span>
+      <span className="text-xs text-slate-400">{deg.category}</span>
+    </button>
   );
 }
 
