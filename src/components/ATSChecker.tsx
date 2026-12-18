@@ -4,7 +4,9 @@ import {
   Lightbulb, AlertTriangle, Loader2,
 } from 'lucide-react';
 import { SectionHeader } from './SkillPicker';
-import { analyzeResume, type ATSResult, type ScoreBreakdown } from '@/lib/atsCheck';
+import {
+  analyzeResume, ROLE_OPTIONS, type ATSResult, type ScoreBreakdown, type ResumeRole,
+} from '@/lib/atsCheck';
 import { downloadATSReportPDF } from '@/lib/pdfUtils';
 import { Briefcase } from 'lucide-react';
 
