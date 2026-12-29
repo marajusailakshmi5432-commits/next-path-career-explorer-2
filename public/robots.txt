@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nexpath-career-explo-sbes.bolt.host/sitemap.xml

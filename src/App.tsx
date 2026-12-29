@@ -6,6 +6,7 @@ import { RoleExplorer } from '@/components/RoleExplorer';
 import { CompanyPrep } from '@/components/CompanyPrep';
 import { ATSChecker } from '@/components/ATSChecker';
 import { DegreeCompass } from '@/components/DegreeCompass';
+import { FAQ } from '@/components/FAQ';
 
 const GENERAL_SKILLS = [
   'Communication', 'MS Excel', 'Problem Solving', 'Customer Support',
@@ -74,6 +75,8 @@ export default function App() {
         <CompanyPrep selectedSkills={selectedSkills} />
 
         <ATSChecker />
+
+        <FAQ />
       </main>
 
       <Footer />
